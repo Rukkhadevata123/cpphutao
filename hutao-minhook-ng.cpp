@@ -6,9 +6,9 @@
 // config.ini, offset.ini and hutao_minhook_ng.log are relative to this DLL.
 // Offsets use "<major>.<minor> Offsets" sections and RVA keys.
 // Remove stale offset.ini after updating game signatures.
-// HOME reloads settings, not the startup feature inventory. DisableHotReload=1
-// limits that inventory to features initially enabled. Touch input and HDR are
-// initialized once.
+// HOME reloads settings in both modes. RegisterEnabledFeaturesOnly=1 limits
+// registration to features enabled at startup. Changing modes requires a restart.
+// Touch input and HDR are initialized once.
 // Malformed reloads are logged and leave the previous configuration intact.
 // Game-call memory faults are SEH-protected and logged before applying failure defaults.
 // The DLL pins itself before installing hooks: unloading live game callbacks is
@@ -62,7 +62,7 @@ namespace hutao
 
         bool enable_hdr = false;
         bool use_touch_screen = false;
-        bool disable_hot_reload = false;
+        bool register_enabled_features_only = false;
         bool debug_mode = false;
 
         bool remove_fog = false;
@@ -264,7 +264,8 @@ namespace hutao
         result.enable_fov_override = ini_int(path, L"Settings", L"EnableFOVModify") != 0;
         result.enable_hdr = ini_int(path, L"Settings", L"EnableHDR") != 0;
         result.use_touch_screen = ini_int(path, L"Settings", L"UseTouchScreen") != 0;
-        result.disable_hot_reload = ini_int(path, L"Settings", L"DisableHotReload") != 0;
+        result.register_enabled_features_only =
+            ini_int(path, L"Settings", L"RegisterEnabledFeaturesOnly") != 0;
         result.debug_mode = ini_int(path, L"Settings", L"DebugMode") != 0;
 
         result.fov_value = read_target_fov(path);
@@ -735,7 +736,7 @@ namespace hutao
     constexpr std::array<Signature, function_count> signatures{{
         {
             .name = "GetFrameCount",
-            .pattern = "E8 ? ? ? ? 85 C0 7E 0E E8 ? ? ? ? 0F 57 C0 F3 0F 2A C0 EB 08",
+            .pattern = "E8 ? ? ? ? 0F 57 C0 F3 0F 2A C0 F3 0F 10 35",
             .resolve_count = 1,
         },
         {
@@ -750,30 +751,26 @@ namespace hutao
         },
         {
             .name = "CameraBrainFlush",
-            .pattern = "56 57 48 83 EC 48 48 89 CE E8 ? ? ? ? 48 85 C0 0F 84 ? ? ? ? "
-                       "8B 4E 6C 89 4C 24 28 48 8B 4E 64 48 89 4C 24 20 48 8D 54 24 20 48 89 C1 E8",
+            .pattern = "56 57 48 83 EC ? 48 89 CE E8 ? ? ? ? 48 85 C0 0F 84 ? ? ? ? 8B 4E",
         },
         {
             .name = "SwitchInputDevice",
-            .pattern = "56 57 48 83 EC ? 48 89 CE 80 3D ? ? ? ? 00 48 8B 05 ? ? ? ? "
-                       "0F 85 ? ? ? ? 48 8B ? ? ? ? ? 48 85 C9 0F 84 ? ? ? ? 48 8B 15 ? ? ? ? "
-                       "E8 ? ? ? ? 48 89 C7 48 8B 05 ? ? ? ? 48 8B ? ? ? ? ? 48 85 C9 0F 84 ? ? ? ? "
-                       "31 D2 41 B0 01 E8 ? ? ? ? 48 8B 05 ? ? ? ? 48 8B ? ? ? ? ? 48 85 C9 0F 84 ? ? ? ? "
-                       "31 D2 45 31 C0 E8 ? ? ? ? 48 85 FF 74 ? 48 8B 05 ? ? ? ? 48 8B ? ? ? ? ? "
-                       "48 85 C9 0F 84 ? ? ? ? E8 ? ? ? ? 80 3D ? ? ? ? 00 0F 85 ? ? ? ? "
-                       "48 89 F9 89 C2 E8 ? ? ? ? 48 8B 05 ? ? ? ? 48 8B ? ? ? ? ? "
-                       "48 85 C9 0F 84 ? ? ? ? E8 ? ? ? ? 48 8B ? A0 02 00 00",
+            .pattern = "56 57 48 83 EC ? 48 89 CE 48 8B 05 ? ? ? ? 80 3D ? ? ? ? 01 0F 84 ? ? ? "
+                       "? 48 8B 88 80 62 00 00 48 85 C9 0F 84 ? ? ? ? 48 8B 15 ? ? ? ? E8 ? ? ? "
+                       "? 48 89 C7 48 8B 05 ? ? ? ? 48 8B 88 80 62 00 00 48 85 C9 0F 84 ? ? ? ? 31 "
+                       "D2 41 B0 01 E8 ? ? ? ? 48 8B 05 ? ? ? ? 48 8B 88 70 71 00 00 48 85 C9 0F 84 "
+                       "? ? ? ? 31 D2 45 31 C0 E8 ? ? ? ? 48 85 FF 74 ? 48 8B 05 ? ? ? ? 48 8B "
+                       "88 80 62 00 00 48 85 C9 0F 84 ? ? ? ? E8 ? ? ? ? 48 89 F9 89 C2 E8 ? ? ? "
+                       "? 48 8B 05 ? ? ? ? 48 8B 88 70 71 00 00 48 85 C9 74 ? E8 ? ? ? ? 48 8B 8E C0 02 00 00",
         },
         {
             .name = "SetupQuestBanner",
-            .pattern = "41 57 41 56 56 57 55 53 48 81 EC ? ? ? ? 0F 29 ? 24 ? ? ? ? "
-                       "0F 29 ? 24 ? ? ? ? 48 89 CE 0F 57 C0 0F 29 ? 24",
+            .pattern = "41 57 41 56 41 54 56 57 55 53 48 81 EC ? ? ? ? "
+                       "0F 29 B4 24 ? ? ? ? 48 89 CE 0F 57 C0 0F 29 84 24",
         },
         {
             .name = "FindGameObject",
-            .pattern = "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? ? ? E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? ? ? "
-                       "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? ? ? 48 83 EC ? C7 44 24 ? 00 00 00 00 48 8D 54 24",
-            .resolve_count = 1,
+            .pattern = "40 53 48 83 EC ? 48 89 4C 24 ? 48 8D 54 24 ? 48 8D 4C 24 ? E8 ? ? ? ? 48 8B 08",
         },
         {
             .name = "SetActive",
@@ -791,73 +788,74 @@ namespace hutao
         },
         {
             .name = "EventCameraMove",
-            .pattern = "41 57 41 56 56 57 55 53 48 83 EC ? 48 89 D7 49 89 CE 80 3D ? ? ? ? 00 "
-                       "0F 85 ? ? ? ? 80 3D ? ? ? ? 00 0F 85 ? ? ? ? 49 8B 96",
+            .pattern = "41 57 41 56 56 57 55 53 48 83 EC ? 48 89 D7 48 89 CE 80 3D ? ? ? ? 01 "
+                       "0F 84 ? ? ? ? 80 3D ? ? ? ? 01 0F 84 ? ? ? ? 48 8B 96",
         },
         {
             .name = "ShowDamageText",
-            .pattern = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC ? ? ? ? "
-                       "44 0F 29 ? 24 ? ? ? ? 44 0F 29 ? 24 ? ? ? ? 44 0F 29 ? 24 ? ? ? ? "
-                       "44 0F 29 ? 24 ? ? ? ? 44 0F 29 ? 24 ? ? ? ? 44 0F 29 ? 24 ? ? ? ? "
-                       "44 0F 29 ? 24 ? ? ? ? 44 0F 29 ? 24 ? ? ? ? "
-                       "0F 29 ? 24 ? ? ? ? 0F 29 ? 24 ? ? ? ? 45 89 ? 89",
+            .pattern = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC ? ? ? ? 44 0F "
+                       "29 BC 24 ? ? ? ? 44 0F 29 B4 24 ? ? ? ? 44 0F 29 AC 24 ? ? ? ? 44 0F "
+                       "29 A4 24 ? ? ? ? 44 0F 29 9C 24 ? ? ? ? 44 0F 29 94 24 ? ? ? ? 44 0F "
+                       "29 8C 24 ? ? ? ? 44 0F 29 84 24 ? ? ? ? 0F 29 "
+                       "BC 24 ? ? ? ? 0F 29 B4 24 ? ? ? ? 45 89 CD 41 89 D6",
         },
         {
             .name = "DisplayFog",
-            .pattern = "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? ? ? E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? ? ? "
-                       "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? ? ? E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? ? ? "
-                       "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? ? ? C3 66 66 66 66 66 66 2E 0F 1F 84 00 ? ? ? ? "
-                       "48 8B 41 ? C3 66 66 2E 0F 1F 84 00 ? ? ? ? 48 8B 41 ? "
-                       "C3 66 66 2E 0F 1F 84 00 ? ? ? ? 8B 41",
+            .pattern = "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? 00 00 E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? 00 00 "
+                       "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? 00 00 E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? 00 00 "
+                       "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? 00 00 E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? 00 00 "
+                       "E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? 00 00 E9 ? ? ? ? 66 66 2E 0F 1F 84 00 ? ? 00 00 "
+                       "48 8B 41 ? C3 66 66 2E 0F 1F 84 00 ? ? 00 00 48 "
+                       "8B 41 ? C3 66 66 2E 0F 1F 84 00 ? ? 00 00 8B 41",
         },
         {
             .name = "PlayerPerspective",
-            .pattern = "41 56 56 57 55 53 48 83 EC 20 41 89 D0 48 89 CE 80 3D ? ? ? ? 00 "
-                       "0F 85 ? ? ? ? 48 8B BE ? ? ? ? 48 85 FF 0F 84",
+            .pattern = "41 57 41 56 56 57 53 48 83 EC ? 41 89 D0 48 89 CE 80 3D ? ? ? ? "
+                       "01 0F 84 ? ? ? ? 48 8B 96 28 01 00 00",
         },
         {
             .name = "PlayerDiveMosaic",
-            .pattern = "41 57 41 56 56 57 53 48 81 EC ? ? ? ? 48 89 CE 80 3D ? ? ? ? ? "
-                       "0F 85 ? ? ? ? 48 8B 86 ? ? ? ? 48 85 C0 0F 84 ? ? ? ? 8B 80 ? ? ? ? 48 83 F8",
+            .pattern = "41 57 41 56 56 57 53 48 81 EC ? ? ? ? 48 89 CE 80 3D ? ? ? ? 01 0F 84 ? "
+                       "? ? ? 48 8B 86 ? ? ? ? 48 85 C0 0F 84 ? ? ? ? 8B 80",
         },
         {
             .name = "DisplayEffect",
-            .pattern = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC ? ? ? ? "
-                       "0F 29 ? 24 ? ? ? ? 4C 89 CF 48 89 D6 49 89 CC 48 8B AC 24",
+            .pattern = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC ? ? ? "
+                       "? 0F 29 B4 24 ? ? ? ? 4D 89 CF 4D 89 C6 49 89 D4",
         },
         {
             .name = "FindString",
-            .pattern = "56 48 83 ec 20 48 89 ce e8 ? ? ? ? 48 89 f1 89 c2 48 83 c4 20 5e e9 ? ? ? ? cc cc cc cc",
+            .pattern = "56 48 83 EC ? 48 85 C9 74 ? 48 89 CE E8 ? ? ? ? 48 89 F1 89 C2",
         },
         {
             .name = "CraftEntryPartner",
-            .pattern = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC ? ? ? ? 4D 89 ? 4C 89 C6 49 89 D4 49 89 CE",
+            .pattern = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ? ? ? ? 48 8D AC 24 ? ? ? "
+                       "? 48 C7 85 ? ? ? ? FE FF FF FF 4C 89 C7 48 89 D6 48 89 CB 48 8B 95",
         },
         {
             .name = "CraftEntry",
-            .pattern = "41 56 56 57 53 48 83 EC ? 49 89 CE 80 3D ? ? ? ? 00 0F 84 ? ? ? ? "
-                       "80 3D ? ? ? ? 00 48 8B 0D ? ? ? ? 0F 85 ? ? ? ? 48 8B 81 ? ? ? ? "
-                       "48 85 C0 0F 84 ? ? ? ? 80 3D ? ? ? ? 00",
+            .pattern = "41 56 56 57 53 48 83 EC ? 48 89 CE 80 3D ? ? ? ? 00 0F 84 ? ? ? ? 48 8B 05 ? ? ? ? 80 "
+                       "3D ? ? ? ? 01 0F 84 ? ? ? ? 48 8B 88 ? ? ? ? 48 85 C9 74 ? E8 ? ? ? ? 48 85 C0 75",
         },
         {
             .name = "CheckCanOpenMap",
-            .pattern = "E8 ? ? ? ? 84 C0 0F 85 ? ? ? ? 48 8B 45 ? 48 85 C0 74 ? "
-                       "41 8B 17 4C 8B 40 ? 48 8B 48 ? FF 50 ? 84 C0 0F 84",
+            .pattern = "E8 ? ? ? ? 84 C0 0F 85 ? ? ? ? 48 8B 46 ? 48 85 C0 74 ? 8B 17",
             .resolve_count = 1,
         },
         {
             .name = "CheckCanEnter",
-            .pattern = "56 48 81 EC ? ? ? ? 80 3D ? ? ? ? 00 0F 84 ? ? ? ? 80 3D ? ? ? ? 00 "
-                       "48 8B ? ? ? ? ? 0F 85 ? ? ? ? 48 8B ? ? ? ? ? 48 85 C0 0F 84",
+            .pattern = "48 83 EC ? 80 3D ? ? ? ? 00 0F 84 ? ? ? ? 48 8B 05 ? ? ? ? 80 3D ? ? ? ? 01 0F 84 ? ? "
+                       "? ? 48 8B 88 D0 5A 00 00 48 85 C9 0F 84 ? ? ? ? E8 ? ? ? ? C7 44 24 ? 00 00 00 00",
         },
         {
             .name = "OpenTeamPage",
-            .pattern = "56 57 53 48 83 ec 20 89 cb 80 3d ? ? ? ? 00 74 7a 80 3d ? ? ? ? 00 48 8b 05",
+            .pattern = "56 57 53 48 83 EC ? 89 CB 80 3D ? ? ? ? 00 0F 84 ? ? ? ? 48 8B 05 ? "
+                       "? ? ? 80 3D ? ? ? ? 01 0F 84 ? ? ? ? 48 8B 88 B0 62 00 00 48 85 C9 0F 84 ? ? ? ? E8",
         },
         {
             .name = "OpenTeam",
-            .pattern = "48 83 EC ? 80 3D ? ? ? ? 00 75 ? 48 8B 0D ? ? ? ? 80 B9 C7 00 00 00 00 "
-                       "0F 84 ? ? ? ? B9 0C 00 00 00",
+            .pattern = "48 83 EC ? 80 3D ? ? ? ? 01 74 ? 48 8B 0D ? ? ? ? 80 B9 "
+                       "C7 00 00 00 00 0F 84 ? ? ? ? B9 0C 00 00 00",
         },
     }};
 
@@ -1083,7 +1081,7 @@ namespace hutao
 
     std::array<bool, feature_count> select_features(const Config &config)
     {
-        if (!config.disable_hot_reload)
+        if (!config.register_enabled_features_only)
         {
             std::array<bool, feature_count> result{};
             result.fill(true);
@@ -1302,16 +1300,27 @@ namespace hutao
 
     std::uint8_t *find_mosaic_call(std::uint8_t *entry, void *effect, std::size_t size)
     {
-        std::uint8_t *result = nullptr;
-        if (size < rel32_instruction_size)
+        constexpr std::size_t mosaic_call_ordinal = 6;
+        if (size <= rel32_instruction_size)
             return nullptr;
 
+        std::uint8_t *result = nullptr;
         guarded("dive_mosaic locate", [&] {
-            for (std::size_t i = 0; i <= size - rel32_instruction_size; ++i)
+            std::size_t seen = 0;
+            // Match the exclusive upper bound used by the Rust scan.
+            for (std::size_t i = 0; i < size - rel32_instruction_size; ++i)
             {
-                if (entry[i] == 0xE8 && relative_address(reinterpret_cast<std::uintptr_t>(entry + i)) ==
-                                            reinterpret_cast<std::uintptr_t>(effect))
+                if (entry[i] != 0xE8)
+                    continue;
+                const auto target = relative_address(reinterpret_cast<std::uintptr_t>(entry + i));
+                if (target != reinterpret_cast<std::uintptr_t>(effect))
+                    continue;
+
+                if (++seen == mosaic_call_ordinal)
+                {
                     result = entry + i;
+                    break;
+                }
             }
         });
         return result;
@@ -1335,7 +1344,7 @@ namespace hutao
                         mosaic_patch.address = call;
                 }
                 else
-                    log("dive_mosaic: no matching effect call found");
+                    log("dive_mosaic: expected effect call not found");
             }
         }
         if (mosaic_patch.address)
